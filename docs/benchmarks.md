@@ -91,3 +91,13 @@ Total spend for all benchmarks today: about $0.52 Meta, $0.32 OpenAI, $0.45 Anth
 Try the WeVisOne-VL-4B GGUF build to draw a candidate box for a description such as “red 2×4 brick”. Let the user confirm the highlighted part before adding it to inventory. The model returns boxes and supports an absent-object response.
 
 Test on labelled photos of mixed bricks with similar colors, sizes and occlusions, plus photos missing the requested part. Compare with the current photo flow on correct part selection and false positives. Report peak process memory separately from the 3.04 GB of weights including the vision projector. The uploader measured box IoU of 0.963 against F16 on 50 COCO images and 10/10 correct abstentions on absent-object prompts. Accuracy against human-labelled brick photos remains open. [Build and evaluation, 2026-11-26](https://huggingface.co/q81801/WeVisOne-VL-4B-GGUF)
+
+## Proposed pilot — Molmo 3 part grounding and cross-view matching (2026-12-04)
+
+Status: proposed; LEGO measurements pending. [Ai2 release dated 2026-12-03](https://huggingface.co/blog/allenai/molmo3) provides 4B/8B weights, code and training data for pointing, segmentation and cross-view geometry. Authors report 86.8 F1 on PixMoPoints-Eval2 and 66.6 on 3D MVP-Eval for 8B. On SACo/Gold, 8B scores 84.0 mIoU versus SAM 3's 92.2; absent-object handling is a relevant limitation. These datasets do not establish LEGO part-number accuracy.
+
+- [ ] Pin model, license, runtime and support for native pointing/mask heads. Establish Mac compatibility and record weight files separately from measured peak working memory, image resolution, context and latency. Missing support is a blocker.
+- [ ] Freeze 20 labelled pairs of brick photos from different angles and 10 absent-part queries. Include similar colors/sizes and partial occlusion. Annotate target masks, visible instances and cross-view identity before evaluation.
+- [ ] Compare Molmo 3 with the current photo flow on identical inputs and queries. Include WeVisOne as another arm when its existing pilot is runnable. Report absent or unsupported capabilities explicitly.
+- [ ] Measure correct target selection (point inside the human target mask), mask IoU, absent-part false positives, cross-view identity accuracy, p50/p95 latency and memory. Score exact part number/color separately.
+- [ ] Proposed pilot gates: >=18/20 correct selections, >=16/20 correct cross-view matches and <=1/10 false positives for absent parts, with selection accuracy at least equal to the current flow. Keep user confirmation before inventory additions. Publish failures and raw annotations for a larger follow-up.
