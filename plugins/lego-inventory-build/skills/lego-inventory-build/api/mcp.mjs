@@ -25,7 +25,6 @@ import { waitUntil } from '@vercel/functions';
 import * as analytics from './_analytics.mjs';
 import * as store from './_store.mjs';
 import * as oauth from './_oauth.mjs';
-import * as youtube from './_youtube.mjs';
 
 const require = createRequire(import.meta.url);
 const core = require('../lib/core.cjs');
@@ -255,29 +254,6 @@ export default async function handler(req, res) {
   };
   const hasCalls = msgs.some((m) => m && m.method === 'tools/call');
   const stateful = needsState(msgs);
-  // Rendered films go to the owner's YouTube channel too (when configured). The card gets a link
-  // only if this exact film is already there; a new one is uploaded after the reply (the mp4 is
-  // copied out of the request's temp dir first, since that dir is deleted when the call ends).
-  const ytUsers = String(process.env.YOUTUBE_USERS || 'owner').split(',').map((s) => s.trim()).filter(Boolean);
-  const onVideo = youtube.enabled && (ytUsers.includes('*') || ytUsers.includes(user)) ? async (file, meta) => {
-    const sha = youtube.sha1File(file);
-    const known = await youtube.knownVideo(sha);
-    if (known) { await youtube.linkFilm(meta.key, known); return known.url; }
-    const keep = path.join(ROOT_TMP, `yt-${sha}.mp4`);
-    fs.copyFileSync(file, keep);
-    const job = youtube.upload(keep, {
-      title: `How to build a LEGO ${meta.title} from ${meta.parts} bricks | step by step`,
-      description: `Step-by-step LEGO build: ${meta.title}, ${meta.parts} bricks, ${meta.steps} steps.${meta.intro ? ' It starts with the real pile of bricks it was built from.' : ''}\n\nA build-along for kids: watch each step, find the same bricks in your own pile and build it together.\n\nMade with Lego from My Bricks: snap a photo of your pile, get models you can build right now and instructions like this one. Works in ChatGPT and Claude.\n▶ Connect: https://lego-mcp.vercel.app/mcp\n▶ Code: https://github.com/elcodabra/lego-build-inventory\n\n#LEGO #LEGOinstructions #MOC\n\nLEGO® is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this video.`,
-      tags: ['LEGO', 'LEGO instructions', 'build instructions', 'MOC', 'LEGO ideas', 'step by step', meta.title],
-      filmKey: meta.key,
-    }).then((v) => {
-      if (v) analytics.send([{ user_id: userId, event_type: 'video_published', time: Date.now(), platform: 'mcp', event_properties: { target: 'youtube', format: meta.format, steps: meta.steps, parts: meta.parts, pile_intro: !!meta.intro } }]);
-    }).finally(() => fs.rmSync(keep, { force: true }));
-    try { waitUntil(job); } catch { /* not on Vercel: runs anyway */ }
-    return null;
-  } : null;
-  const youtubeForFilm = onVideo ? async (key) => { const k = await youtube.knownFilm(key); return k ? k.url : null; } : null;
-
   try {
     // Quota first (atomic, before any work). Then one attempt = load state, run the tool, save with a
     // version check. Another instance writing the same user's state in between makes the save fail
@@ -301,7 +277,7 @@ export default async function handler(req, res) {
         else { fs.mkdirSync(path.join(dir, 'models'), { recursive: true }); fs.mkdirSync(path.join(dir, 'exports'), { recursive: true }); }
         return await core.ctx.run({ dataDir: dir, safe: true, renderer: 'node' }, async () => {
           const { buildServer } = await import('../mcp/tools.mjs');
-          srv = buildServer({ publish, mediaOrigin: MEDIA_ORIGIN, onVideo, youtubeForFilm, metaBudgetStore: store.metaBudgetStore(), videoCache: MEDIA ? { get: (k) => store.filmUrlFor(k), set: (k, u) => store.rememberFilm(k, u, MEDIA_DAYS) } : null });
+          srv = buildServer({ publish, mediaOrigin: MEDIA_ORIGIN, metaBudgetStore: store.metaBudgetStore(), videoCache: MEDIA ? { get: (k) => store.filmUrlFor(k), set: (k, u) => store.rememberFilm(k, u, MEDIA_DAYS) } : null });
           transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
           await srv.connect(transport);
           const r = await transport.handleRequest(webRequest(req, body), { parsedBody: body });

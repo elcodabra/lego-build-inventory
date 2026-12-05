@@ -52,12 +52,14 @@ The test account is a separate account (`u_app_review`), it never sees real user
 | 3 | "Show me how to take apart the built-in cat" | `model_disassemble`: card with parts list, exploded view and reverse steps |
 | 4 | "I have DUPLO: 20 red 3011, 10 blue 3437, 6 red 4199, 1 green 4672, 10 blue 6474. What can I build?" | DUPLO ideas only (house, tower, pyramid) |
 | 5 | "Clear my parts list" | `inventory_clear` (marked destructive, ChatGPT asks to confirm) |
+| 6 | "Show a build video", then "Give me the MP4"| `show_build` in video mode and `model_render`: playback/download still work; no YouTube link or upload. Repeat to exercise warm media cache. |
 
 ## Tool annotations justification
 
-- Read-only (`readOnlyHint: true`): `lego_guide`, `lego_catalog`, `inventory_show`, `lego_photo_guide`, `ideas_suggest`, previews and cards.
+- Read-only (`readOnlyHint: true`): `lego_guide`, `lego_catalog`, `inventory_show`, `lego_photo_guide`, `model_check`, `model_bom`, `model_list`, `model_get`.
 - Write to the user's own data (`destructiveHint` true where data is replaced or removed): `inventory_import` (replace), `inventory_update` (negative qty removes), `inventory_undo`, `inventory_clear`, `model_save`.
-- Open world (`openWorldHint: true`): `inventory_add_set` (Rebrickable), `parts_from_photo` / `parts_from_pile_photo` (Brickognize), video publishing (YouTube, unlisted, the app's own channel).
+- Media creation (`readOnlyHint: false`): `ideas_suggest`, `show_build`, `model_preview`, `model_render`, and `model_disassemble` can create hosted media or exports. Playback/download links are accessible to anyone with the link. Neither fresh nor cached renders publish to YouTube.
+- Open world (`openWorldHint: true`): `inventory_add_set` (Rebrickable), `parts_from_photo` / `parts_from_pile_photo` (recognition providers), and `model_analyze_photo` (external model APIs and optional hosted overlay, also not read-only).
 
 ## Screenshots
 
@@ -66,5 +68,5 @@ The test account is a separate account (`u_app_review`), it never sees real user
 ## Before pressing Submit
 
 1. `npx vercel env add AUTH_REVIEW_PASSWORD production --sensitive` in `auth/` (24+ random chars), then deploy `auth/` with the CLI.
-2. Sign in once with the reviewer account in a clean ChatGPT developer-mode connector and run test cases 1 to 5.
+2. Sign in once with the reviewer account in a clean ChatGPT developer-mode connector and run test cases 1 to 6.
 3. Check Vercel logs for `amplitude_error` (none expected).

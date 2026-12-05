@@ -114,7 +114,7 @@ if (process.env.PILE) {
   ok(`pile ideas: ${ps.buildable.map((x) => x.idea).join(', ')}; built "${pidea}" (${pcard.structuredContent.parts} parts, ${pcard.structuredContent.steps} steps), picture HTTP ${ppic.status}`);
   if (process.env.VIDEO) {
     const tv = Date.now();
-    // FORMAT=horizontal renders a film not yet in the cache, so the upload (and the OAuth token) runs for real
+    // FORMAT controls the video variant and its cache key.
     const fmt = process.env.FORMAT ? { format: process.env.FORMAT } : {};
     const vcard = await c.callTool({ name: 'show_build', arguments: { name: pidea, mode: 'video', ...fmt } }, undefined, { timeout: 300000 });
     assert.ok(!vcard.isError && vcard.structuredContent.videoUrl, vcard.content && vcard.content[0].text);
@@ -125,18 +125,7 @@ if (process.env.PILE) {
     // the film of a model made from the photographed pile opens on that pile
     assert.equal(vcard.structuredContent.pileIntro, true, 'video opens on the pile photo');
     ok('video opens on the cleaned pile photo (pileIntro)');
-    // YOUTUBE_USERS=*: a regular user's film is copied to the channel after the reply; the card
-    // links to it the next time (served from the film cache)
-    if (process.env.YOUTUBE) {
-      let yt = null;
-      for (let i = 0; i < 12 && !yt; i++) {
-        await new Promise((r) => setTimeout(r, 10000));
-        const again = await c.callTool({ name: 'show_build', arguments: { name: pidea, mode: 'video', ...fmt } }, undefined, { timeout: 300000 });
-        yt = again.structuredContent && again.structuredContent.youtubeUrl;
-      }
-      assert.match(String(yt), /^https:\/\/youtu\.be\//, 'a regular user\'s film reached YouTube');
-      ok(`regular user's film uploaded to the channel: ${yt}`);
-    }
+    assert.equal(vcard.structuredContent.youtubeUrl, undefined, 'no YouTube destination in the build card');
   }
 }
 
