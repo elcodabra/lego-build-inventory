@@ -73,7 +73,7 @@
   const T = {
     ru: { drawing: 'Рисую…', step: 'Шаг', unbuild: 'Разборка', of: 'из', back: 'Назад', fwd: 'Дальше', parts: 'деталей', steps: 'шагов', pcs: 'дет.',
       notChecked: 'Физическая извлекаемость деталей не проверена', unbuildSteps: 'Шаги разборки', unbuildVideo: '▶ Видео разборки', finished: 'Готовая модель', assembled: 'Собранная',
-      buildSteps: 'Шаги картинками', video: '▶ Видео сборки', mp4: 'Скачать mp4', yt: 'На YouTube', mode: 'Режим', retry: ' (ошибка, ещё раз)',
+      buildSteps: 'Шаги картинками', video: '▶ Видео сборки', mp4: 'Скачать mp4', mode: 'Режим', retry: ' (ошибка, ещё раз)',
       onPhoto: 'Что на фото', aiOff: 'AI-анализ недоступен', colours: 'Видны цвета', rough: 'Примерно', hidden: 'Не видно',
       confirm: 'Возможное совпадение: подтверди', noMatch: 'Совпадений среди известных моделей нет', angles: 'Попробуй другой ракурс', itIs: 'Это ',
       addTitle: 'Как добавить модель', addHow: 'Разборка работает для любой сохранённой модели. Сфотографируй кучу деталей, и я предложу идеи, или попроси собрать модель по описанию. После сохранения её можно узнать по фото.', addIdeas: 'Идеи из моих деталей', rebuild: '♲ Собрать другое из этих деталей', buildIt: 'Собрать', building: 'Собираю…', almost: 'Почти', missing: 'не хватает', wanted: 'список для BrickLink',
@@ -81,7 +81,7 @@
       notAnalysed: (e) => `Фото не анализировалось (${e}). Выбери модель сам: точная разборка работает без AI.` },
     en: { drawing: 'Drawing…', step: 'Step', unbuild: 'Disassembly', of: 'of', back: 'Back', fwd: 'Next', parts: 'parts', steps: 'steps', pcs: 'parts',
       notChecked: 'Physical removal not verified', unbuildSteps: 'Disassembly steps', unbuildVideo: '▶ Disassembly video', finished: 'Finished model', assembled: 'Assembled',
-      buildSteps: 'Build steps', video: '▶ Build video', mp4: 'Download mp4', yt: 'On YouTube', mode: 'Mode', retry: ' (error, try again)',
+      buildSteps: 'Build steps', video: '▶ Build video', mp4: 'Download mp4', mode: 'Mode', retry: ' (error, try again)',
       onPhoto: 'What is in the photo', aiOff: 'AI analysis unavailable', colours: 'Visible colours', rough: 'Roughly', hidden: 'Not visible',
       confirm: 'Possible match: please confirm', noMatch: 'No match among your known models', angles: 'Try another angle', itIs: 'It is ',
       addTitle: 'How to add a model', addHow: 'Disassembly works for any saved model. Snap a photo of your loose bricks and I will suggest builds, or ask me to design one from a description. Once saved, it can be recognised from a photo.', addIdeas: 'Ideas from my bricks', rebuild: '♲ Build something else from these parts', buildIt: 'Build', building: 'Building…', almost: 'Almost', missing: 'missing', wanted: 'BrickLink wanted list',
@@ -241,7 +241,6 @@
           ${d.mode === 'picture' && url(dis.explodedUrl) ? `<button class="act" id="explode" aria-pressed="${exploded}">${exploded ? t('assembled') : 'Exploded'}</button>` : ''}` : `
           ${d.mode !== 'steps' ? `<button class="act primary" data-mode="steps">${t('buildSteps')}</button>` : ''}
           ${d.mode !== 'video' ? `<button class="act" data-mode="video">${t('video')}</button>` : `<a class="act" href="${url(d.videoUrl)}" target="_blank" rel="noopener">${t('mp4')}</a>`}
-          ${d.mode === 'video' && /^https:\/\/(youtu\.be|www\.youtube\.com)\//.test(String(d.youtubeUrl || '')) ? `<a class="act" href="${url(d.youtubeUrl)}" target="_blank" rel="noopener">${t('yt')}</a>` : ''}
           ${d.mode !== 'picture' ? `<button class="act" data-mode="picture">${t('finished')}</button>` : ''}`}
         </div>
       </div>`;

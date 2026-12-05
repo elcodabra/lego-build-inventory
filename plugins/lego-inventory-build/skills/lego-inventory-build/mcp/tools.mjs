@@ -97,6 +97,8 @@ export function buildServer(opts) {
   // All four hints on every tool (OpenAI's app directory requires explicit booleans).
   const hints = (readOnly, destructive, idempotent, openWorld) => ({ readOnlyHint: readOnly, destructiveHint: destructive, idempotentHint: idempotent, openWorldHint: openWorld });
   const ro = hints(true, false, true, false);
+  // Rendering creates files and can store generated media on the app's managed host.
+  const renderMedia = hints(false, false, false, false);
 
   s.registerTool('lego_guide', {
     title: 'How to design a model',
@@ -331,7 +333,7 @@ export function buildServer(opts) {
     title: 'What can I build?',
     description: 'Use this when the user asks what they can build from their parts. Shows the ideas as a card with a REAL picture of each model built from the user\'s own parts (and a «Собрать» button), plus ideas that are close with the exact parts missing. ' +
       'The card is the answer: never add pictures from the web or of official sets, and do not invent ideas that are not in the list.',
-    annotations: ro,
+    annotations: renderMedia,
     inputSchema: {
       from_model: z.string().optional().describe('use the parts of this saved/built-in model instead of the inventory ("what else can I build from the cat")'),
       lang: z.enum(['ru', 'en']).optional(),
@@ -495,14 +497,12 @@ export function buildServer(opts) {
       urls[i] = await fileUrl(f);
     }));
     let videoUrl = null;
-    let youtubeUrl = null;
     let pageBg = null;
     if (md === 'video') {
       // the build film opens on the photo of the pile when the model is made from that pile
       const pile = core.loadPile();
       if (pile && core.pileFits(m, pile)) m = { ...m, intro: pile.image };
-      // films are in English (they also go to the English YouTube channel): English title,
-      // English captions; the chat card around them stays in the user's language
+      // English title and captions; the chat card stays in the user's language.
       const filmModel = { ...m, title: require('../lib/ideas.cjs').titleEn(m.title), lang: 'en' };
       // the film's page colour (booklet.js picks it by title), so the card around the video matches
       if (!global.window.LEGO.pageColor) require('../src/booklet.js');
@@ -514,21 +514,6 @@ export function buildServer(opts) {
       if (cached) {
         videoUrl = cached;
         console.log(JSON.stringify({ ev: 'video', cached: true }));
-        // no file to hash here: the host looks the YouTube copy up by the film key instead
-        if (opts && opts.youtubeForFilm) youtubeUrl = await opts.youtubeForFilm(key).catch(() => null);
-        // cached film without a YouTube copy (its upload failed, or it was rendered before uploads
-        // were on): fetch the cached mp4 and hand it to the host again (deduped by sha + daily cap)
-        if (!youtubeUrl && opts && opts.onVideo && /^https?:\/\//.test(cached)) {
-          const tmp = path.join(exportsDir(), base + '-cached-' + key.slice(0, 12) + '.mp4');
-          try {
-            const res = await fetch(cached, { signal: AbortSignal.timeout(20000) });
-            if (res.ok) {
-              fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
-              youtubeUrl = await opts.onVideo(tmp, { key, intro: !!m.intro, title: filmModel.title, parts: m.steps.flat().length, steps: m.steps.length, format: format || 'vertical' }).catch(() => null);
-            }
-          } catch { /* the cached copy is unreachable: the film still plays */ }
-          fs.rmSync(tmp, { force: true });
-        }
       } else {
         // stage timings go to the server log (Vercel), so slow renders can be traced to a stage
         const t0 = Date.now();
@@ -537,15 +522,12 @@ export function buildServer(opts) {
         videoUrl = await fileUrl(r.file);
         console.log(JSON.stringify({ ev: 'video', frames: r.frames, skipped: r.skipped, audio: !!r.audio, size: r.width ? `${r.width}x${r.height}` : undefined, render_ms: t1 - t0, draw_ms: r.drawMs, cpus: require('node:os').cpus().length, upload_ms: Date.now() - t1, bytes: fs.statSync(r.file).size }));
         if (cache && videoUrl) await cache.set(key, videoUrl).catch(() => {});
-        // the host may copy the film elsewhere (the hosted server: the owner's YouTube channel);
-        // it returns a link only when one already exists, the upload itself runs after the reply
-        if (opts && opts.onVideo) youtubeUrl = await opts.onVideo(r.file, { key, intro: !!m.intro, title: filmModel.title, parts: m.steps.flat().length, steps: m.steps.length, format: format || 'vertical' }).catch(() => null);
       }
     }
     const bom = core.bom(m).map((b) => { const ci = colorInfo(b.color); return { id: b.id, name: EN ? require('../lib/i18n.cjs').partEn(b.name) : b.name, color: b.color, colorName: EN ? (ci.name || b.color) : ci.ru, hex: ci.hex, qty: b.qty }; });
     const data = {
       name: m.name || fallbackName || '', title: EN ? require('../lib/ideas.cjs').titleEn(m.title) : m.title, ...(EN ? { lang: 'en' } : {}), parts: m.steps.flat().length, steps: m.steps.length, format: format || 'vertical', mode: md,
-      posterUrl: urls[0], stepUrls: urls.slice(1), videoUrl, youtubeUrl, ...(pageBg ? { bg: pageBg } : {}), bom, ...(m.intro ? { pileIntro: true } : {}),
+      posterUrl: urls[0], stepUrls: urls.slice(1), videoUrl, ...(pageBg ? { bg: pageBg } : {}), bom, ...(m.intro ? { pileIntro: true } : {}),
     };
     const next = md === 'picture' ? '«шаги картинками» или «видео»' : md === 'steps' ? '«видео»' : 'собрать что-то ещё';
     // Markdown fallback for hosts that do not render the card: images inline, video as a link.
@@ -553,7 +535,6 @@ export function buildServer(opts) {
       urls[0] && md !== 'steps' ? `![${m.title}](${urls[0]})` : '',
       md === 'steps' ? urls.slice(1).map((u, i) => (u ? `![Шаг ${i + 1}](${u})` : '')).join('\n') : '',
       videoUrl ? `[▶ Видео сборки](${videoUrl})` : '',
-      youtubeUrl ? `[На YouTube](${youtubeUrl})` : '',
     ].filter(Boolean).join('\n');
     return {
       data,
@@ -577,7 +558,7 @@ export function buildServer(opts) {
       times: z.array(z.union([z.number(), z.literal('final')])).max(4).optional(),
       format: z.enum(['vertical', 'horizontal']).optional(),
     },
-    annotations: ro,
+    annotations: renderMedia,
     _meta: cardMeta,
   }, safe(async (a) => {
     const m = pickModel(a);
@@ -608,14 +589,14 @@ export function buildServer(opts) {
       'mode "picture" (default, fast): the finished model and its parts, call it right after idea_build. ' +
       'mode "steps": step-by-step pictures, when the user asks how to build it. ' +
       'mode "video": the build video playing inside the card (~25 s to render), use this whenever the user asks for a video ' +
-      '(prefer it over model_render, which only returns a download link).',
+      '(prefer it over model_render, which only returns a download link). For playback or download, the hosted app creates a link that anyone with it can open. A video can include a cut-out of the brick pile photo. No social publishing.',
     inputSchema: {
       name: z.string().describe('saved model name, e.g. the idea name after idea_build'),
       lang: z.enum(['ru', 'en']).optional().describe('card language, "en" when the user writes in English'),
       mode: z.enum(['picture', 'steps', 'video']).optional(),
       format: z.enum(['vertical', 'horizontal']).optional(),
     },
-    annotations: ro,
+    annotations: renderMedia,
     _meta: cardMeta,
   }, safe(async ({ name, mode, format, lang }) => (await card(core.loadModel(name), mode || 'picture', format, name, undefined, lang)).result));
 
@@ -635,7 +616,7 @@ export function buildServer(opts) {
       mode: z.enum(['picture', 'steps', 'video']).optional(),
       confirmed: z.boolean().optional().describe('true when the user picked this model after model_analyze_photo'),
     },
-    annotations: ro,
+    annotations: renderMedia,
     _meta: cardMeta,
   }, safe(async ({ name, mode, lang }) => {
     const L = lang === 'en' ? 'en' : 'ru';
@@ -717,7 +698,7 @@ export function buildServer(opts) {
       lang: z.enum(['ru', 'en']).optional().describe('card language, "en" when the user writes in English'),
       segment: z.boolean().optional().describe('also outline the model and box visible bricks on the photo with Meta SAM 3.1 (default true)'),
     },
-    annotations: hints(true, false, false, true),
+    annotations: hints(false, false, false, true),
     _meta: { ...cardMeta, 'openai/fileParams': ['files'] },
   }, safe(async ({ files, image, images, hint, lang, segment }) => {
     const L = lang === 'en' ? 'en' : 'ru';
@@ -776,9 +757,9 @@ export function buildServer(opts) {
   s.registerTool('model_render', {
     title: 'Render build video',
     description: 'Render the build film to an mp4 FILE for download (takes ~10-60 s). To show a video to the user in chat use show_build mode "video" instead; ' +
-      'use this only when the user explicitly wants the file or a specific format.',
+      'use this only when the user explicitly wants the file or a specific format. The hosted app creates a download link that anyone with it can open. A video can include a cut-out of the brick pile photo. No social publishing.',
     inputSchema: { ...ModelRef, format: z.enum(['vertical', 'horizontal']).optional() },
-    annotations: ro,
+    annotations: renderMedia,
     _meta: cardMeta,
   }, safe(async (a) => {
     const m = pickModel(a);
