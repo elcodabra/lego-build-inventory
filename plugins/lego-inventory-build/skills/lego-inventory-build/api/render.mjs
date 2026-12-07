@@ -11,14 +11,11 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const core = require('../lib/core.cjs');
-
-const MEDIA = process.env.MEDIA_BLOB_TOKEN;
+const guard = require('../lib/render-guard.cjs');
 let blob = null;
 const B = async () => (blob ||= await import('@vercel/blob'));
 
-async function upload(file) {
-  if (!MEDIA) return null;
+async function upload(file, MEDIA) {
   const buf = fs.readFileSync(file);
   const { put } = await B();
   const ext = path.extname(file);
@@ -36,39 +33,45 @@ function ffmpegPath() {
   try { return require('ffmpeg-static'); } catch { return 'ffmpeg'; }
 }
 
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  if (req.method === 'OPTIONS') return res.status(204).end();
-  if (req.method !== 'POST') return res.status(405).end();
+// Server-to-server only: no CORS headers, so browsers on other origins cannot call it.
+// Auth: RENDER_SECRET is required (503 if unset), sent as x-render-secret or Authorization: Bearer.
+export default async function handler(req, res, deps = {}) {
+  if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ error: 'method not allowed' }); }
 
-  // Simple shared-secret auth for internal calls
-  const secret = process.env.RENDER_SECRET;
-  if (secret && req.headers['x-render-secret'] !== secret) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
+  const denied = guard.checkAuth(req.headers, process.env.RENDER_SECRET);
+  if (denied) return res.status(denied.status).json({ error: denied.error });
+
+  // check before rendering: without blob storage the video would be rendered and then lost
+  const MEDIA = process.env.MEDIA_BLOB_TOKEN;
+  if (!MEDIA) return res.status(503).json({ error: 'video storage not configured: MEDIA_BLOB_TOKEN is not set' });
 
   let body;
   try {
     const chunks = [];
-    for await (const c of req) chunks.push(c);
+    let size = 0;
+    for await (const c of req) {
+      size += c.length;
+      if (size > guard.LIMITS.bodyBytes) return res.status(413).json({ error: 'body too large' });
+      chunks.push(c);
+    }
     body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch (e) {
     return res.status(400).json({ error: 'bad json' });
   }
 
-  const { model, format, opts, reverse, outName } = body;
-  if (!model) return res.status(400).json({ error: 'model required' });
+  const v = guard.validateBody(body);
+  if (v.error) return res.status(400).json({ error: v.error });
+  const { model, format, opts, reverse, outName } = v.value;
 
   const dir = `/tmp/render-${crypto.randomBytes(6).toString('hex')}`;
   fs.mkdirSync(dir, { recursive: true });
 
   try {
-    const nf = require('../lib/nodefilm.cjs');
-    const base = String(outName || 'render').replace(/[^a-z0-9_-]+/gi, '-');
-    const outFile = path.join(dir, base + '.mp4');
+    const nf = deps.nodefilm || require('../lib/nodefilm.cjs');
+    const outFile = path.join(dir, outName + '.mp4');
 
     const t0 = Date.now();
-    const r = await nf.render(model, outFile, { format, ...(opts || {}) });
+    const r = await nf.render(model, outFile, { ...opts, format });
     const renderMs = Date.now() - t0;
 
     let finalFile = r.file;
@@ -88,7 +91,8 @@ export default async function handler(req, res) {
       finalFile = revFile;
     }
 
-    const url = await upload(finalFile);
+    const url = await (deps.upload || upload)(finalFile, MEDIA);
+    if (!url) throw new Error('upload returned no URL');
     const stat = fs.statSync(finalFile);
 
     return res.status(200).json({
@@ -106,7 +110,7 @@ export default async function handler(req, res) {
     });
   } catch (e) {
     console.error('render error:', e);
-    return res.status(500).json({ error: e.message });
+    return res.status(500).json({ error: 'render failed' });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

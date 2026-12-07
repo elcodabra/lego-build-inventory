@@ -18,7 +18,6 @@ const photo = require('../lib/photo.cjs');
 // under the 50 MB limit. Video rendering is delegated to the separate api/render function which
 // carries ffmpeg. Locally (no VERCEL env) we render in-process as before.
 const RENDER_URL = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}/api/render` : null;
-const RENDER_SECRET = process.env.RENDER_SECRET || '';
 
 async function remoteRender(model, format, opts, { reverse, outName } = {}) {
   const url = RENDER_URL;
@@ -37,19 +36,10 @@ async function remoteRender(model, format, opts, { reverse, outName } = {}) {
     }
     return r;
   }
-  // Vercel: delegate to the render function
-  const headers = { 'Content-Type': 'application/json' };
-  if (RENDER_SECRET) headers['x-render-secret'] = RENDER_SECRET;
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ model, format, opts, reverse, outName }),
-  });
-  if (!resp.ok) {
-    const err = await resp.text().catch(() => 'render failed');
-    throw new Error(`video render failed (${resp.status}): ${err}`);
-  }
-  return resp.json();
+  // Vercel: delegate to the render function. Requires RENDER_SECRET (the endpoint fails closed);
+  // any failure (no secret, 4xx/5xx, no URL because MEDIA_BLOB_TOKEN is missing) throws a clear error
+  // instead of returning a card without the video.
+  return require('../lib/render-guard.cjs').callRender(url, process.env.RENDER_SECRET || '', { model, format, opts, reverse: !!reverse, outName });
 }
 
 // Everything below reads the data dir per call (core.ctx on the multi-user host).
