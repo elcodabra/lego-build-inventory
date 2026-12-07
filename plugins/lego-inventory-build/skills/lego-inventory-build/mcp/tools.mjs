@@ -13,6 +13,45 @@ const film = require('../lib/film.cjs');
 const ideas = require('../lib/ideas.cjs');
 const photo = require('../lib/photo.cjs');
 
+// ------------------------------------------------------------------ remote video rendering
+// On Vercel the main api/mcp function excludes ffmpeg-static (~40 MB) from its bundle to stay
+// under the 50 MB limit. Video rendering is delegated to the separate api/render function which
+// carries ffmpeg. Locally (no VERCEL env) we render in-process as before.
+const RENDER_URL = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}/api/render` : null;
+const RENDER_SECRET = process.env.RENDER_SECRET || '';
+
+async function remoteRender(model, format, opts, { reverse, outName } = {}) {
+  const url = RENDER_URL;
+  if (!url) {
+    // Local: render in-process (ffmpeg-static is available locally)
+    const nf = require('../lib/nodefilm.cjs');
+    const outFile = require('node:path').join(require('node:os').tmpdir(), (outName || 'render') + '.mp4');
+    const r = await nf.render(model, outFile, { format, ...(opts || {}) });
+    if (reverse) {
+      const { execFileSync } = require('node:child_process');
+      const revFile = outFile.replace('.mp4', '-rev.mp4');
+      const mod = ['ffmpeg', 'static'].join('-');
+      const ff = process.env.FFMPEG || (() => { try { return require(mod); } catch { return 'ffmpeg'; } })();
+      execFileSync(ff, ['-y', '-i', r.file, '-vf', 'reverse', ...(r.audio ? ['-af', 'areverse'] : ['-an']), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-movflags', '+faststart', revFile], { stdio: 'ignore' });
+      return { ...r, file: revFile, reversed: true };
+    }
+    return r;
+  }
+  // Vercel: delegate to the render function
+  const headers = { 'Content-Type': 'application/json' };
+  if (RENDER_SECRET) headers['x-render-secret'] = RENDER_SECRET;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ model, format, opts, reverse, outName }),
+  });
+  if (!resp.ok) {
+    const err = await resp.text().catch(() => 'render failed');
+    throw new Error(`video render failed (${resp.status}): ${err}`);
+  }
+  return resp.json();
+}
+
 // Everything below reads the data dir per call (core.ctx on the multi-user host).
 const exportsDir = () => {
   const d = path.join(core.dataDir(), 'exports');
@@ -514,8 +553,15 @@ export function buildServer(opts) {
       if (cached) {
         videoUrl = cached;
         console.log(JSON.stringify({ ev: 'video', cached: true }));
+      } else if (RENDER_URL) {
+        // Vercel: delegate to the separate render function (which carries ffmpeg-static)
+        const t0 = Date.now();
+        const r = await remoteRender(filmModel, format, q, { outName: base + (q === FILM_FULL ? '' : '-720') });
+        videoUrl = r.url;
+        console.log(JSON.stringify({ ev: 'video', remote: true, frames: r.frames, skipped: r.skipped, audio: !!r.audio, size: r.width ? `${r.width}x${r.height}` : undefined, render_ms: Date.now() - t0, draw_ms: r.drawMs, bytes: r.bytes }));
+        if (cache && videoUrl) await cache.set(key, videoUrl).catch(() => {});
       } else {
-        // stage timings go to the server log (Vercel), so slow renders can be traced to a stage
+        // Local: render in-process (ffmpeg-static is available)
         const t0 = Date.now();
         const r = await film.render(filmModel, path.join(exportsDir(), base + (q === FILM_FULL ? '' : '-720') + '.mp4'), { format, ...q });
         const t1 = Date.now();
@@ -633,12 +679,22 @@ export function buildServer(opts) {
       const key = 'unbuild-' + filmKey(filmModel, 'horizontal', q);
       const cache = opts && opts.videoCache;
       videoUrl = cache ? await cache.get(key).catch(() => null) : null;
-      if (!videoUrl) {
+      if (!videoUrl && RENDER_URL) {
+        // Vercel: delegate render + reverse to the separate render function
+        const t0 = Date.now();
+        const baseName = String(m.name || name).replace(/[^a-z0-9_-]+/gi, '-') + '-unbuild-16x9';
+        const r = await remoteRender(filmModel, 'horizontal', q, { reverse: true, outName: baseName });
+        videoUrl = r.url;
+        console.log(JSON.stringify({ ev: 'video', unbuild: true, remote: true, render_ms: Date.now() - t0, bytes: r.bytes }));
+        if (cache && videoUrl) await cache.set(key, videoUrl).catch(() => {});
+      } else if (!videoUrl) {
+        // Local: render + reverse in-process
         const t0 = Date.now();
         const fwd = path.join(exportsDir(), String(m.name || name).replace(/[^a-z0-9_-]+/gi, '-') + '-build-16x9.mp4');
         const r = await film.render(filmModel, fwd, { format: 'horizontal', ...q });
         const out = fwd.replace('-build-', '-unbuild-');
-        const ff = (() => { try { return require('ffmpeg-static'); } catch { return 'ffmpeg'; } })();
+        const mod = ['ffmpeg', 'static'].join('-');
+        const ff = (() => { try { return require(mod); } catch { return 'ffmpeg'; } })();
         // reverse video and audio together (the landing clicks become lifting clicks)
         require('node:child_process').execFileSync(ff, ['-y', '-i', r.file, '-vf', 'reverse', ...(r.audio ? ['-af', 'areverse'] : ['-an']), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-movflags', '+faststart', out], { stdio: 'ignore' });
         videoUrl = await fileUrl(out);

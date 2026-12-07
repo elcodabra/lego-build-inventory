@@ -6,7 +6,12 @@
   "functions": {
     "api/mcp.mjs": {
       "maxDuration": 300,
-      "includeFiles": "{src/**,lib/**,mcp/**,reference/**,assets/**}"
+      "includeFiles": "{src/**,lib/**,mcp/**,reference/**,assets/**}",
+      "excludeFiles": "{node_modules/ffmpeg-static/**,node_modules/@ffmpeg-installer/**}"
+    },
+    "api/render.mjs": {
+      "maxDuration": 300,
+      "includeFiles": "{src/**,lib/**,assets/**}"
     },
     "api/cleanup.mjs": {
       "maxDuration": 60

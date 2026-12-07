@@ -66,7 +66,10 @@ async function snap(model, times, format) {
 
 function ffmpegPath() {
   if (process.env.FFMPEG) return process.env.FFMPEG;
-  try { return require('ffmpeg-static'); } catch { return 'ffmpeg'; }
+  // Dynamic require: the module name is computed so that @vercel/nft does not trace the
+  // ~40 MB ffmpeg binary into functions that exclude it via vercel.json excludeFiles.
+  const mod = ['ffmpeg', 'static'].join('-');
+  try { return require(mod); } catch { return 'ffmpeg'; }
 }
 
 async function render(model, outFile, opts) {
